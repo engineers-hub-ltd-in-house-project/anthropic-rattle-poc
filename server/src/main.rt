@@ -1,0 +1,60 @@
+//! A small HTTP server for one balance. The arithmetic comes from the proved `wallet` crate.
+
+#![dialect(Rust)]
+
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
+
+const ADDRESS: &str = "127.0.0.1:8787";
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind(ADDRESS)?;
+    println!("listening on http://{ADDRESS}");
+    let mut balance: u64 = 0;
+    for stream in listener.incoming() {
+        if let Err(e) = handle(stream?, &mut balance) {
+            println!("request failed: {e}");
+        }
+    }
+    Ok(())
+}
+
+/// Reads one request line such as `GET /deposit?amount=100 HTTP/1.1` and answers it.
+fn handle(mut stream: TcpStream, balance: &mut u64) -> io::Result<()> {
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line)?;
+    let target = line.split(' ').nth(1).unwrap_or("/");
+    let (path, query) = match target.split_once('?') {
+        Some((p, q)) => (p, q),
+        None => (target, ""),
+    };
+    let amount = query.strip_prefix("amount=").and_then(|a| a.parse::<u64>().ok());
+
+    let (status, message) = match (path, amount) {
+        ("/", _) => ("200 OK", String::from("ok")),
+        ("/deposit", Some(a)) => match wallet::deposit(*balance, a) {
+            Some(b) => {
+                *balance = b;
+                ("200 OK", format!("deposited {a}"))
+            }
+            None => ("409 Conflict", String::from("refused: the balance would overflow")),
+        },
+        ("/withdraw", Some(a)) => match wallet::withdraw(*balance, a) {
+            Some(b) => {
+                *balance = b;
+                ("200 OK", format!("withdrew {a}"))
+            }
+            None => ("409 Conflict", String::from("refused: insufficient balance")),
+        },
+        ("/deposit", None) | ("/withdraw", None) => ("400 Bad Request", String::from("amount must be a whole number")),
+        _ => ("404 Not Found", String::from("not found")),
+    };
+
+    let body = format!("{{\"balance\":{},\"message\":\"{message}\"}}\n", *balance);
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    stream.flush()
+}

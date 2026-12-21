@@ -1,0 +1,29 @@
+//! A balance's arithmetic, proved: deposits never overflow and withdrawals never go below zero.
+
+#![targets("x86_64-linux")]
+
+/// Adds `amount`, or refuses when the sum would not fit in a `u64`.
+#[total]
+pub fn deposit(balance: u64, amount: u64) -> Option<u64>
+    ensures added { (b : ℕ) → result ≡ Some b → b ≡ balance + amount }
+    ensures refused { result ≡ None → 18446744073709551615 < balance + amount }
+{
+    if amount <= u64::MAX - balance {
+        Some(balance + amount)
+    } else {
+        None
+    }
+}
+
+/// Takes `amount` out, or refuses when the balance is too small.
+#[total]
+pub fn withdraw(balance: u64, amount: u64) -> Option<u64>
+    ensures taken { (b : ℕ) → result ≡ Some b → b + amount ≡ balance }
+    ensures refused { result ≡ None → balance < amount }
+{
+    if amount <= balance {
+        Some(balance - amount)
+    } else {
+        None
+    }
+}

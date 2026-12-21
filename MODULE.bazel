@@ -1,0 +1,7 @@
+"""A PoC that proves a wallet's arithmetic and serves it over HTTP."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../anthropics-rattle/rattle",
+)
