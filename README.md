@@ -2,7 +2,24 @@
 
 Anthropic が研究プレビューとして公開した言語 [Rattle](https://github.com/anthropics/rattle) を試す PoC です。入出金の計算に契約を付けて証明し、その計算を使う小さな HTTP サーバーを動かします。
 
-> 現在の状態（2026-12-21）: Rattle のコンパイラを手元でソースからビルドしている途中で、このリポジトリのコードはまだ一度もビルドしていません。証明が通ること、サーバーが動くことは確かめていません。確かめたら、結果をこの README に書き足します。
+## 結果（2026-12-21）
+
+- `bazel build //wallet` が成功し、2 つの関数の契約がすべての入力で守られることを証明しました（411 秒。標準ライブラリの検査を含む）。
+- `withdraw` の `Some(balance - amount)` をわざと `Some(balance)` に書き換えると、証明が 2 秒で止まりました。AnTT は反例として「残高 1、出金額 1 で `Some 1` を返す」を示しました。
+- `bazel build //server` が成功し、検証済みの実行ファイル（278,088 バイト、静的リンク）ができました。他言語の関数を呼ばないので、仮定として扱う契約（`server.verdict.axioms`）はありません。
+- curl で試した結果は次のとおりです。
+
+| リクエスト | 応答 |
+|---|---|
+| `GET /` | 200 `{"balance":0,"message":"ok"}` |
+| `GET /deposit?amount=100` | 200 `{"balance":100,"message":"deposited 100"}` |
+| `GET /withdraw?amount=30` | 200 `{"balance":70,"message":"withdrew 30"}` |
+| `GET /withdraw?amount=1000` | 409 `{"balance":70,"message":"refused: insufficient balance"}` |
+| `GET /deposit?amount=18446744073709551615` | 409 `{"balance":70,"message":"refused: the balance would overflow"}` |
+| `GET /deposit?amount=abc` | 400 `{"balance":70,"message":"amount must be a whole number"}` |
+| `GET /nowhere` | 404 `{"balance":70,"message":"not found"}` |
+
+Rattle の脅威モデルによると、検証済みの実行ファイルは、信頼する部分が正しいという前提で、どの入力でも未定義動作を起こしません。HTTP の応答の中身や、ネットワークの入出力の動きは証明の対象外です。
 
 ## 構成
 
@@ -38,7 +55,7 @@ Anthropic が研究プレビューとして公開した言語 [Rattle](https://g
 - x86-64 の Linux（AVX2）、gcc、Bazelisk（`bazel` として）
 - ビルド済みの Rattle のコンパイラ。この PoC は、隣のフォルダ `../anthropics-rattle/rattle` に [anthropics/rattle](https://github.com/anthropics/rattle) を置き、README の手順で `build/rattle` まで作ってある前提です。ソースからのビルドには 32 GiB のメモリと数時間が要ります。
 
-## 使い方（予定）
+## 使い方
 
 ```sh
 # wallet の証明を確かめる
